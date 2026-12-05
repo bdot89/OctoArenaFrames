@@ -55,7 +55,7 @@ It works without any DLLs. With them it sees more, faster.
 | ➕ **UnitXP** | Fades enemies out of range or line of sight |
 
 Get them all in one click with the
-[**Octo DLL Installer**](https://github.com/bdot89/OctoDLLInstaller/releases/latest).
+[**Octo Installer**](https://github.com/bdot89/OctoInstaller/releases/latest).
 
 ## ⬇️ Install
 

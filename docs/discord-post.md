@@ -29,7 +29,7 @@ Every enemy on your screen: every cast, every kick, every cooldown. Free, and **
 ✅ **nampower** – instant aura and spell events
 ✅ **ClassicAPI** – finds the enemy team by name, pushback, focus
 ➕ **UnitXP** – fades enemies out of range / line of sight
-Get them in one click with the **Octo DLL Installer**: <https://github.com/bdot89/OctoDLLInstaller/releases/latest>
+Get them in one click with the **Octo Installer**: <https://github.com/bdot89/OctoInstaller/releases/latest>
 
 **⬇️ Install**
 🔗 Launcher: add `https://github.com/bdot89/OctoArenaFrames.git` (it updates itself)
