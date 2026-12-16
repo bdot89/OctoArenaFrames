@@ -387,17 +387,21 @@ function A:SetHunting(on)
   for name in pairs(A.huntFns) do
     if on then
       self.events:RegisterEvent(name)
-    elseif not self.handlers[name] then
+    elseif not self:Keeps(name) then
       self.events:UnregisterEvent(name)
     end
   end
 end
 
--- nampower's optional events, as OctoBG and Spy switch them on.
+-- nampower's optional events: before 4.5 each had a switch. From 4.5 on, registering
+-- an event is what turns it on, and 5.0 took the switches away (5.0.2 keeps them as
+-- names that do nothing), so they are only touched on old versions.
 local NP_CVARS = { "NP_EnableSpellStartEvents", "NP_EnableSpellGoEvents", "NP_EnableAutoAttackEvents", "NP_EnableAuraCastEvents" }
 function A:NampowerEvents()
   if self.npDone or not GetNampowerVersion then return end
   self.npDone = true
+  local ok, major, minor = pcall(GetNampowerVersion)
+  if ok and type(major) == "number" and (major > 4 or (major == 4 and (minor or 0) >= 5)) then return end
   for i = 1, table.getn(NP_CVARS) do
     local ok, v = pcall(GetCVar, NP_CVARS[i])
     if ok and v ~= nil and v ~= "1" then pcall(SetCVar, NP_CVARS[i], "1") end

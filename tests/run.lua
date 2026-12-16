@@ -1512,6 +1512,100 @@ ok(not A.duel and not A.duelSlot and not A.db.slots[1].name, "duel over: the fra
 A.db.drSize = 32
 A.zone, A.db.worldFill = zoneWas, fillWas
 
+-- ---------------------------------------------------------------- the new DLLs (16 Dec 2026)
+A:ClearSlots()
+A:SetSlot(1, "Frostmage", "MAGE")
+A:Bind(A.enemies[1], MAGE)
+A:SetSlot(2, "Sneaky", "ROGUE")
+A:Bind(A.enemies[2], ROGUE)
+local em, er = A.enemies[1], A.enemies[2]
+
+-- ClassicAPI's combat log: an exact kick, though the cast's start was never seen
+local cleu
+function CombatLogGetCurrentEventInfo() return unpack(cleu) end
+local function Interrupt(src, srcName, dst, id, spell, kicked, mask)
+  cleu = { 0, "SPELL_INTERRUPT", false, src, srcName, 0, 0, dst, "x", 0, 0, id, spell, 1, kicked, kicked and "Frostbolt" or nil, mask }
+  Mock.Fire("COMBAT_LOG_EVENT_UNFILTERED")
+end
+A:SetCombatLog(true)
+ok(A.cleuOn and A.events.events["COMBAT_LOG_EVENT_UNFILTERED"], "combat log listened to while there are enemies")
+em.cast, em.lastCast, em.lockout, em.kickedAt = nil, nil, nil, nil
+Interrupt(FRIEND, "Mate", MAGE, 1769, "Kick", 10181, 16)
+ok(em.lockout and em.lockout.school == 4, "exact kick: Frost locked from the combat log (mask 16)")
+near(em.lockout and (em.lockout.stop - GetTime()), 5, "for Kick's lockout time")
+local stopWas = em.lockout and em.lockout.stop
+Mock.Tick(0.1)
+Cast(FRIEND, MAGE, "CAST", 1769)
+ok(em.lockout and em.lockout.stop == stopWas, "the same kick from the cast event is not counted twice")
+Mock.Tick(1)
+-- the cast event first, then the combat log: the log's school wins
+em.cast, em.lastCast, em.lockout, em.kickedAt = nil, nil, nil, nil
+A:CastStart(em, "Fireball", nil, 3000, nil, GetTime())
+em.cast.school = 2
+Cast(FRIEND, MAGE, "CAST", 1769)
+Interrupt(FRIEND, "Mate", MAGE, 1769, "Kick", 10181, 16)
+ok(em.lockout and em.lockout.school == 4, "the combat log corrects the school")
+-- an enemy kicks one of you: their Kick is on cooldown, by GUID
+er.cds["Kick"] = nil
+Interrupt(ROGUE, "Sneaky", FRIEND, 1769, "Kick", 10181, 16)
+ok(er.cds["Kick"] ~= nil, "an enemy's kick puts their Kick on cooldown")
+cleu = { 0, "SPELL_DAMAGE", false, ROGUE, "Sneaky", 0, 0, MAGE, "x", 0, 0, 1769, "Kick", 1 }
+Mock.Fire("COMBAT_LOG_EVENT_UNFILTERED")
+A:SetCombatLog(false)
+ok(not A.cleuOn and not A.events.events["COMBAT_LOG_EVENT_UNFILTERED"], "and not listened to when there is nothing to watch")
+CombatLogGetCurrentEventInfo = nil
+A:SetCombatLog(true)
+ok(not A.cleuOn, "no ClassicAPI combat log: nothing registered")
+
+-- nampower's cast events when there is no SuperWoW
+local swInfo = SpellInfo
+SpellInfo = nil
+A:RegisterLog()
+ok(A.npOn and A.events.events["SPELL_START_OTHER"] and A.events.events["SPELL_FAILED_OTHER"], "no SuperWoW: nampower's cast events are the source")
+ok(string.find(A:DetectionText(), "nampower") ~= nil, "and the options say so")
+em.cast, em.castEnd = nil, nil
+Mock.Fire("SPELL_START_OTHER", 0, 12826, MAGE, ROGUE, 0, 1500, 0, 0)
+ok(em.cast and em.cast.name == "Polymorph" and math.abs(em.cast.dur - 1.5) < 0.01, "nampower: Polymorph cast bar, 1.5 s, name from our table")
+Mock.Fire("SPELL_FAILED_OTHER", MAGE, 12826)
+ok(not em.cast and em.castEnd and em.castEnd.text == "STOPPED", "nampower: a failed cast stops the bar")
+em.cds["Blink"] = nil
+Mock.Fire("SPELL_GO_OTHER", 0, 1953, MAGE, nil, 0, 1, 0)
+ok(em.cds["Blink"] ~= nil, "nampower: Blink goes on cooldown")
+em.cast = nil
+Mock.Fire("SPELL_START_OTHER", 0, 12051, MAGE, nil, 0, 0, 8000, 1)
+ok(em.cast and em.cast.channel and math.abs(em.cast.dur - 8) < 0.01, "nampower: a channel runs for its channel time")
+SpellInfo = swInfo
+A:RegisterLog()
+ok(not A.npOn and (A.hunting or not A.events.events["SPELL_START_OTHER"]), "SuperWoW back: nampower's cast events let go")
+em.cast = nil
+Mock.Fire("SPELL_START_OTHER", 0, 12826, MAGE, ROGUE, 0, 1500, 0, 0)
+ok(not em.cast, "and they are ignored, even if something else keeps them registered")
+
+-- your interrupt out of range
+local csWas = C_Spell
+C_Spell = { IsSpellInRange = function(s, u) return false end }
+ok(A.OutOfRange("Kick", MAGE) == true, "ClassicAPI: out of range")
+C_Spell = { IsSpellInRange = function(s, u) return nil end }
+ok(A.OutOfRange("Kick", MAGE) == false, "no answer is never \"out of range\"")
+C_Spell = csWas
+
+-- versions for /oaf probe, and nampower 5 needs no switches
+ok(string.find(A.Versions(), "nampower 3.1.0") ~= nil and string.find(A.Versions(), "SuperWoW") ~= nil, "probe lists the DLLs: " .. A.Versions())
+local setCount, npWas = 0, GetNampowerVersion
+local realSet, realGet = SetCVar, GetCVar
+function SetCVar() setCount = setCount + 1 end
+function GetCVar() return "0" end
+function GetNampowerVersion() return 5, 0, 2 end
+A.npDone = nil
+A:NampowerEvents()
+ok(setCount == 0, "nampower 5: its old switches are left alone")
+GetNampowerVersion = function() return 4, 2, 0 end
+A.npDone = nil
+A:NampowerEvents()
+ok(setCount == 4, "nampower 4.2: the four switches are turned on")
+SetCVar, GetCVar, GetNampowerVersion = realSet, realGet, npWas
+A:ClearSlots()
+
 -- ---------------------------------------------------------------- the end
 if table.getn(A.errors) > 0 then
   for i = 1, table.getn(A.errors) do print("EVENT ERROR: " .. A.errors[i]) end

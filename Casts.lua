@@ -34,10 +34,27 @@ end
 -- An interrupt spell went off at this enemy, from anyone. If they were casting
 -- (or stopped a moment ago: the two messages can come either way round) that
 -- school is locked for the time the game's table says.
-function A:Kicked(e, s, now)
+-- exact: ClassicAPI's combat log names the school and the spell that was kicked, so
+-- the lockout is right even when the cast's start was never seen.
+function A:Kicked(e, s, now, exact)
   local c = e.cast
   if not c and e.lastCast and now - e.lastCast.at < 0.4 then c = e.lastCast end
-  if not c or c.noint then return end
+  -- the cast event and the combat log both report one kick, either way round
+  if e.kickedAt and now - e.kickedAt < 0.4 then
+    if exact and exact.school and e.lockout then e.lockout.school = exact.school end
+    return
+  end
+  if exact then
+    if not c then
+      local info = A.CASTS[exact.name or ""]
+      c = { name = exact.name or "a spell", school = exact.school, tex = info and ("Interface\\Icons\\" .. info.i) or nil }
+    elseif exact.school then
+      c.school = exact.school
+    end
+  elseif not c or c.noint then
+    return
+  end
+  e.kickedAt = now
   if s.lock and self.db.lockout then
     e.lockout = { stop = now + s.lock, school = c.school, by = s.n, tex = s.texture }
   end
@@ -116,7 +133,7 @@ function A:OnCastEvent(caster, target, kind, id, ms)
   end
   if e.stealth then e.stealth = nil end
   if kind == "START" or kind == "CHANNEL" then
-    local name, _, tex = SpellInfo(id)
+    local name, tex = A.SpellNameTex(id)
     if name then self:CastStart(e, name, tex, ms, kind == "CHANNEL", now, id) end
   elseif kind == "CAST" then
     if e.cast and e.cast.id == id and not e.cast.channel then
@@ -134,6 +151,85 @@ end
 A:On("UNIT_CASTEVENT", function(a1, a2, a3, a4, a5)
   if A.UseSW() then A:OnCastEvent(a1, a2, a3, a4, a5) end
 end)
+
+-- A spell's name and picture from its id: SuperWoW, else ClassicAPI, else our table.
+function A.SpellNameTex(id)
+  if SpellInfo then
+    local name, _, tex = SpellInfo(id)
+    if name then return name, tex end
+  end
+  if GetSpellInfo then
+    local ok, name, _, tex = pcall(GetSpellInfo, id)
+    if ok and type(name) == "string" then return name, tex end
+  end
+  local name = A.IDS[id] or (A.AURAS[id] and A.AURAS[id].n)
+  local info = name and A.CASTS[name]
+  return name, info and ("Interface\\Icons\\" .. info.i) or nil
+end
+
+-- ---------------------------------------------------------------- nampower
+-- Without SuperWoW, nampower's own cast events give the same by GUID: the caster,
+-- the target, the spell id and the real cast time. They are fed into the same code.
+-- nampower only sends an event that someone has registered, so these are listened to
+-- only while they are the source (A:RegisterLog).
+
+A.NP_CASTS = {
+  -- itemId, spellId, caster, target, castFlags, castTimeMs, channelMs, spellType (1 = channel)
+  SPELL_START_OTHER = function(_, id, caster, target, _, ms, chan, kind)
+    if kind == 1 or (chan and chan > 0) then
+      A:OnCastEvent(caster, target, "CHANNEL", id, chan)
+    else
+      A:OnCastEvent(caster, target, "START", id, ms)
+    end
+  end,
+  -- itemId, spellId, caster, target
+  SPELL_GO_OTHER = function(_, id, caster, target)
+    -- a channel's GO comes with its START, which already started the bar and the cooldown
+    local e = A.byGuid[caster]
+    if e and e.cast and e.cast.id == id and e.cast.channel then return end
+    A:OnCastEvent(caster, target, "CAST", id)
+  end,
+  -- caster, spellId
+  SPELL_FAILED_OTHER = function(caster, id) A:OnCastEvent(caster, nil, "FAIL", id) end,
+}
+
+function A.UseNP()
+  return A.db.detection ~= "log" and not A.UseSW() and GetNampowerVersion ~= nil and A.GuidUnits()
+end
+
+-- ---------------------------------------------------------------- ClassicAPI's combat log
+-- SPELL_INTERRUPT names who kicked whom, with what, and which spell and school were
+-- kicked: exact lockouts, and the kicker's interrupt goes on cooldown by GUID.
+-- Listened to only while there are enemies to watch (A:Scan).
+
+local SCHOOL_OF_MASK = { [1] = 0, [2] = 1, [4] = 2, [8] = 3, [16] = 4, [32] = 5, [64] = 6 }
+A.SCHOOL_OF_MASK = SCHOOL_OF_MASK
+
+function A:OnCombatLog()
+  local _, sub, _, src, srcName, _, _, dst, _, _, _, id, spell, _, _, kicked, kickedSchool = CombatLogGetCurrentEventInfo()
+  if sub ~= "SPELL_INTERRUPT" then return end
+  local now = GetTime()
+  local s = (id and A.IDS[id] and A.BYNAME[A.IDS[id]]) or (spell and A.BYNAME[spell])
+  local e = dst and self.byGuid[dst]
+  if e then
+    self:Kicked(e, s or { n = spell or "Interrupt" }, now, { name = kicked, school = SCHOOL_OF_MASK[kickedSchool or 0] })
+  end
+  -- an enemy kicked one of you: their interrupt is on cooldown now
+  local k = src and src ~= self.myGuid and self.byGuid[src]
+  if k and s and s.k == "interrupt" then self:Use(k, s, id) end
+  if not k and s and s.k == "interrupt" and src and src ~= self.myGuid and srcName then
+    self:Credit(s, srcName, src, id, { hostile = UnitCanAttack("player", src) and true or false })
+  end
+end
+
+A.CLEU = "COMBAT_LOG_EVENT_UNFILTERED"
+function A:SetCombatLog(on)
+  on = (on and CombatLogGetCurrentEventInfo ~= nil and self.db.detection ~= "log") and true or nil
+  if on == self.cleuOn then return end
+  self.cleuOn = on
+  if not self.handlers[A.CLEU] then self.handlers[A.CLEU] = { function() A:OnCombatLog() end } end
+  if on then self.events:RegisterEvent(A.CLEU) else self.events:UnregisterEvent(A.CLEU) end
+end
 
 -- ---------------------------------------------------------------- combat log
 
@@ -250,6 +346,27 @@ function A:RegisterLog()
     end
     if useLog then self.events:RegisterEvent(name) else self.events:UnregisterEvent(name) end
   end
+  -- nampower's cast events, when they are the source
+  self.npOn = A.UseNP() and true or nil
+  for name, fn in pairs(A.NP_CASTS) do
+    if not self.handlers[name] then
+      local f = fn
+      self.handlers[name] = { function(a1, a2, a3, a4, a5, a6, a7, a8)
+        if A.npOn then f(a1, a2, a3, a4, a5, a6, a7, a8) end
+      end }
+    end
+    if self.npOn then
+      self.events:RegisterEvent(name)
+    elseif not self.hunting then
+      self.events:UnregisterEvent(name)
+    end
+  end
+end
+
+-- Should this event stay registered when the hunt for enemies ends?
+function A:Keeps(name)
+  if A.NP_CASTS[name] then return self.npOn end
+  return self.handlers[name] ~= nil
 end
 
 -- ---------------------------------------------------------------- your own interrupts

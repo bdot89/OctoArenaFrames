@@ -454,6 +454,7 @@ function A:Scan(force)
     self:AskRoster(now)
   end
   local inPlay = self:MayFill() or self:SlotCount(A.MAX) > 0
+  if self.SetCombatLog then self:SetCombatLog(inPlay) end
   local full = self:RosterFull()
   self:SetHunting(inPlay and not full)
   if not inPlay or full then return end

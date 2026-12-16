@@ -464,8 +464,33 @@ function A:StatusText()
   return text, r, g, b
 end
 
+-- Which client DLLs are loaded, and their versions: for /oaf probe and bug reports.
+function A.Versions()
+  local out = {}
+  if SUPERWOW_VERSION or A.HasSuperWoW() then table.insert(out, "SuperWoW " .. tostring(SUPERWOW_VERSION or "?")) end
+  if GetNampowerVersion then
+    local ok, a, b, c = pcall(GetNampowerVersion)
+    table.insert(out, "nampower " .. (ok and (tostring(a) .. "." .. tostring(b) .. "." .. tostring(c)) or "?"))
+  end
+  if CLASSIC_API_VERSION or C_UnitAuras then
+    local v = tonumber(CLASSIC_API_VERSION)
+    table.insert(out, "ClassicAPI " .. (v and (math.floor(v / 10000) .. "." .. math.mod(math.floor(v / 100), 100) .. "." .. math.mod(v, 100)) or "?"))
+  end
+  if UnitXP then
+    local ok, v = pcall(UnitXP, "version", "tag")
+    if ok and type(v) == "string" then table.insert(out, "UnitXP " .. v) end
+  end
+  if DucielPerf_GetVersion then
+    local ok, v = pcall(DucielPerf_GetVersion)
+    table.insert(out, "DucielPerf " .. (ok and tostring(v) or "?"))
+  end
+  if table.getn(out) == 0 then return "no client DLLs" end
+  return table.concat(out, ", ")
+end
+
 function A:DetectionText()
   if A.UseSW() then return "SuperWoW found: exact tracking by player ID." end
+  if A.UseNP and A.UseNP() then return "nampower found: exact tracking by player ID." end
   if A.HasSuperWoW() then return "Combat log (chosen below)." end
   return "No SuperWoW: reading the combat log (by name). Health shows only for your target and mouseover."
 end
@@ -716,6 +741,7 @@ SlashCmdList["OCTOARENAFRAMES"] = function(msg)
     A:Print("zone " .. tostring(GetRealZoneText()) .. ", kind " .. tostring(A.zone) .. ", format " .. A:Format()
       .. ", my GUID " .. tostring(A.myGuid))
     A:Print(A:DetectionText())
+    A:Print("DLLs: " .. A.Versions() .. (A.cleuOn and ", exact interrupts on" or ""))
     A:Print(A:RosterText() .. (A.hunting and " (still looking)" or ""))
     for i = 1, A.MAX do
       local e = A.enemies[i]

@@ -1233,7 +1233,12 @@ function F:PaintCast(f, e, db, now)
       end
       c.kick:Show()
       c.kickEdge:Show()
-      if left == 0 and cast and not cast.noint then
+      if left == 0 and cast and not cast.noint and e.kickOut then
+        -- ready, but they are out of its range
+        c.kickEdge:SetVertexColor(1, 0.2, 0.15, 1)
+        c.kick:SetAlpha(0.6)
+        c.kickText:SetText("")
+      elseif left == 0 and cast and not cast.noint then
         c.kickEdge:SetVertexColor(0.2, 1, 0.3, 1)
         c.kick:SetAlpha(1)
         c.kickText:SetText("")

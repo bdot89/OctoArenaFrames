@@ -100,6 +100,22 @@ function A:ReadSlow(e, now)
     e.targetName, e.targetClass, e.onMe = nil, nil, nil
   end
   e.far = self:IsFar(u)
+  -- can your interrupt reach them? (the square beside the cast bar turns red when not)
+  local kick = self.db.kickMark and self:MyKick(now)
+  e.kickOut = kick and A.OutOfRange(kick, u) or nil
+end
+
+-- true only when a DLL measured it and said no: ClassicAPI, else nampower.
+function A.OutOfRange(spell, u)
+  if C_Spell and C_Spell.IsSpellInRange then
+    local ok, r = pcall(C_Spell.IsSpellInRange, spell, u)
+    if ok and r ~= nil then return r == false or r == 0 end
+  end
+  if IsSpellInRange and GetNampowerVersion then
+    local ok, r = pcall(IsSpellInRange, spell, u)
+    if ok and r ~= nil then return r == 0 end
+  end
+  return false
 end
 
 -- More than 40 yards away or out of line of sight? nil when nothing can tell.
@@ -199,12 +215,13 @@ end
 -- The buff row: what matters first (by PRIO), then the rest in the game's order.
 -- Only redrawn when the list really changed.
 local BUFF_KINDS = { immune = true, defense = true, offense = true, mobility = true }
-local buffs, sig = {}, {}
+local buffs, sig, pool = {}, {}, {}
 local function SortBuffs(x, y)
   local px, py = PRIO[x.kind or ""] or 0, PRIO[y.kind or ""] or 0
   if px ~= py then return px > py end
   return x.i < y.i
 end
+-- list may be the shared scratch table: it is copied only when it is kept.
 function A:SetBuffs(e, list)
   local n = list and table.getn(list) or 0
   for k = table.getn(sig), 1, -1 do sig[k] = nil end
@@ -212,7 +229,13 @@ function A:SetBuffs(e, list)
   local key = n > 0 and table.concat(sig, ";") or ""
   if key == (e.buffKey or "") then return end
   e.buffKey = key
-  e.buffList = n > 0 and list or nil
+  if n > 0 then
+    local copy = {}
+    for k = 1, n do copy[k] = { tex = list[k].tex, i = list[k].i, kind = list[k].kind } end
+    e.buffList = copy
+  else
+    e.buffList = nil
+  end
   self.dirty = true
 end
 
@@ -226,19 +249,26 @@ function A:ScanAuras(e, now)
     if not tex then break end
     if See(self, e, sid, tex, now) then added = true end
   end
-  for k = table.getn(buffs), 1, -1 do buffs[k] = nil end
+  -- the buff rows are reused: nothing new is made 5 times a second per enemy
+  local nb = 0
   for i = 1, 32 do
     local tex, _, sid = UnitBuff(u, i)
     if not tex then break end
     if See(self, e, sid, tex, now) then added = true end
     local def = (sid and A.AURAS[sid]) or (not sid and A.AURA_TEX[string.lower(tex)]) or nil
-    table.insert(buffs, { tex = tex, i = i, kind = def and BUFF_KINDS[def.k] and def.k or nil })
+    nb = nb + 1
+    local b = pool[nb]
+    if not b then
+      b = {}
+      pool[nb] = b
+    end
+    b.tex, b.i, b.kind = tex, i, def and BUFF_KINDS[def.k] and def.k or nil
+    buffs[nb] = b
   end
+  for k = table.getn(buffs), nb + 1, -1 do buffs[k] = nil end
   if self.db.buffs then
-    table.sort(buffs, SortBuffs)
-    local copy = {}
-    for k = 1, table.getn(buffs) do copy[k] = buffs[k] end
-    self:SetBuffs(e, copy)
+    if nb > 1 then table.sort(buffs, SortBuffs) end
+    self:SetBuffs(e, buffs)
   end
   for key, a in pairs(e.auras) do
     if not seen[key] then self:AuraRemoved(e, key, a, now) end
@@ -250,6 +280,13 @@ end
 
 -- The big icon, the small strip and the immunity mark.
 local list = {}
+local function ByPrio(x, y)
+  local px, py = PRIO[x.def.k] or 0, PRIO[y.def.k] or 0
+  if px ~= py then return px > py end
+  local sx, sy = x.stop or 0, y.stop or 0
+  if sx ~= sy then return sx > sy end
+  return tostring(x.key) < tostring(y.key)
+end
 function A:PickAuras(e, now)
   local n = 0
   e.immune = nil
@@ -259,13 +296,7 @@ function A:PickAuras(e, now)
     if a.def.k == "immune" then e.immune = a end
   end
   for i = table.getn(list), n + 1, -1 do list[i] = nil end
-  table.sort(list, function(x, y)
-    local px, py = PRIO[x.def.k] or 0, PRIO[y.def.k] or 0
-    if px ~= py then return px > py end
-    local sx, sy = x.stop or 0, y.stop or 0
-    if sx ~= sy then return sx > sy end
-    return tostring(x.key) < tostring(y.key)
-  end)
+  if n > 1 then table.sort(list, ByPrio) end
   local big = list[1]
   if big ~= e.big then
     e.big = big

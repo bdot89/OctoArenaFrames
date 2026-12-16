@@ -160,6 +160,28 @@ Ask for `/oaf probe` and `/oaf errors` first with any report.
   never greyed. Size `db.drSize` 32 (saved 23 moved once, db.drV), strip keeps `db.stripSize` 23; Metrics m.drY /
   m.drSize: DR sits under the strip and may reach down beside the cast bar / cooldown row.
 
+## New DLL features (16 Dec 2026, NOT seen in game). User: "use all the new things we have access to"
+Installed then: nampower 5.0.2, ClassicAPI 1.25.2 (CLASSIC_API_VERSION 12502), SuperWoW 2.2, UnitXP_SP3 v94 (brues-code),
+DucielPerf 1.0.1. API reference for that set: brues-code/ClassicAPI docs/api/*.md (no single API.md any more), nampower
+EVENTS.md / SCRIPTS.md / CHANGELOG.md.
+- Exact interrupts: ClassicAPI COMBAT_LOG_EVENT_UNFILTERED + CombatLogGetCurrentEventInfo, subevent SPELL_INTERRUPT
+  (extraSpellName, extraSchool as a MASK: A.SCHOOL_OF_MASK turns it into our 0-6 index). `A:Kicked(e, s, now, exact)`
+  locks the right school even when the cast start was missed; `e.kickedAt` stops the cast event and the log from
+  counting one kick twice (either order; the log's school wins). An enemy kicker's interrupt goes on cooldown by GUID.
+  Registered only while enemies are watched (`A:SetCombatLog`, from Scan's inPlay).
+- No SuperWoW: nampower SPELL_START_OTHER / SPELL_GO_OTHER / SPELL_FAILED_OTHER feed `A:OnCastEvent` (`A.NP_CASTS`,
+  `A.UseNP()`, `A.npOn`). nampower only sends events someone registered, so RegisterLog registers them only when used;
+  `A:Keeps(name)` stops SetHunting from leaving them on. Spell names: `A.SpellNameTex` (SpellInfo, ClassicAPI GetSpellInfo,
+  A.IDS, A.AURAS).
+- Kick square turns red when your ready interrupt is out of range: `e.kickOut` in ReadSlow (4 Hz), `A.OutOfRange`
+  (ClassicAPI C_Spell.IsSpellInRange true/false/nil, else nampower IsSpellInRange 1/0/nil; nil never counts as far).
+- NampowerEvents leaves the NP_Enable*Events CVars alone from 4.5 on (5.0.0 removed them, 5.0.2 keeps dead names).
+- `/oaf probe` prints `A.Versions()` (every DLL + version) and whether exact interrupts are on.
+- Speed: PickAuras' sort function and the buff rows are reused (no new tables 5x a second per enemy); SetBuffs copies
+  only when the row changed.
+Checked and left: no DLL gives other players' DR, arena tokens or enemy equipment (GetEquippedItems is nil for
+enemies); C_LossOfControl is the player only; AURA_CAST_ON_OTHER's durationMs is the base duration (our table has it).
+
 ## 1.0.7 (15 Nov 2026): release pictures + Spells box
 - docs\ (export-ignored): tools\MakeShots.ps1 crops the user's /oaf test screenshots (2560x1600, 15 Nov) into
   page-*.jpg / frames-*.jpg; docs\src\banner.html (pfUI Octo's banner style, fonts from ..\pfUI\fonts) rendered by
