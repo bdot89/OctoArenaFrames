@@ -160,7 +160,7 @@ Ask for `/oaf probe` and `/oaf errors` first with any report.
   never greyed. Size `db.drSize` 32 (saved 23 moved once, db.drV), strip keeps `db.stripSize` 23; Metrics m.drY /
   m.drSize: DR sits under the strip and may reach down beside the cast bar / cooldown row.
 
-## New DLL features (16 Dec 2026, NOT seen in game). User: "use all the new things we have access to"
+## 1.0.9: new DLL features (16 Dec 2026, NOT seen in game). User: "use all the new things we have access to"
 Installed then: nampower 5.0.2, ClassicAPI 1.25.2 (CLASSIC_API_VERSION 12502), SuperWoW 2.2, UnitXP_SP3 v94 (brues-code),
 DucielPerf 1.0.1. API reference for that set: brues-code/ClassicAPI docs/api/*.md (no single API.md any more), nampower
 EVENTS.md / SCRIPTS.md / CHANGELOG.md.

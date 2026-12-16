@@ -14,7 +14,7 @@
 -- See CLAUDE.md.
 
 local A = OctoArenaFrames
-A.VERSION = "1.0.8"
+A.VERSION = "1.0.9"
 A.MAX = 5              -- the most enemies (5v5)
 
 A.FORMATS = {
